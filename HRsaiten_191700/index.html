@@ -270,6 +270,8 @@ input[type=file]{position:absolute; width:1px; height:1px; opacity:0; pointer-ev
 .crop-body{display:flex; flex-direction:column; gap:10px}
 .crop-tip{margin:0; font-size:13.5px; font-weight:700; color:var(--text-soft); text-align:center; line-height:1.6}
 .crop-tip b{color:var(--gold)}
+.memo-show{margin:0; padding:10px 14px; border-radius:14px; background:#00000040; font-size:13px; font-weight:700; color:var(--text-soft); text-align:left}
+.memo-show b{color:var(--gold); font-size:15px}
 .crop{position:relative; margin:0 auto; width:min(100%, calc(56vh * var(--ar,.75))); max-width:100%; aspect-ratio:var(--ar,.75); border-radius:16px; overflow:hidden; background:#000; touch-action:none; user-select:none; -webkit-user-select:none;
   box-shadow:0 0 0 1px var(--edge), 0 20px 40px -20px #000}
 .crop img{position:absolute; inset:0; width:100%; height:100%; object-fit:fill; pointer-events:none}
@@ -374,6 +376,11 @@ li.mine{background:#F7D37A1F; border-radius:12px}
 
 /* ---------- 下から出るシート ---------- */
 .scrim{position:absolute; inset:0; z-index:10; background:var(--scrim); display:flex; align-items:flex-end; animation:fade .2s}
+.scrim.light{background:#08040233}
+.scrim.light .panel h3{font-size:16.5px; line-height:1.5; letter-spacing:0}
+#s-judge.asking .judge-in{justify-content:flex-start; gap:14px; padding-top:56px}
+#s-judge.asking .scan{display:none}
+#s-judge.asking .foot{visibility:hidden}
 @keyframes fade{from{opacity:0}}
 .panel{width:100%; max-height:92%; overflow-y:auto; border-radius:26px 26px 0 0; padding:10px 16px calc(16px + env(safe-area-inset-bottom, 0px)); display:grid; gap:12px;
   background:linear-gradient(180deg, #34100C, #240707); box-shadow:inset 0 1px 0 #FFF0D233, 0 -20px 40px #000A; animation:up .3s cubic-bezier(.2,.8,.2,1)}
@@ -735,14 +742,26 @@ li.mine{background:#F7D37A1F; border-radius:12px}
   </div>
 
   <!-- 記録シート -->
+  <div class="scrim light" id="memoSheet" hidden>
+    <form class="panel" id="memoForm" autocomplete="off">
+      <span class="grab" aria-hidden="true"></span>
+      <h3>結果の前に、<br>ビールの感想だけひとこと教えてください！</h3>
+      <label class="fld"><span>ひとことコメント<small>(10文字まで)</small></span><input id="quick" maxlength="10" placeholder="例）美味しかった！" enterkeyhint="done"></label>
+      <p class="note" id="memoNote"></p>
+      <p class="photo-note">結果を見ると、写真とひとことがお店に届きます。</p>
+      <button class="btn" id="memoGo" type="submit" disabled>採点結果を見る</button>
+      <button class="btn ghost" type="button" id="memoRetake">撮り直す</button>
+    </form>
+  </div>
+
   <div class="scrim" id="saveSheet" hidden>
     <form class="panel" id="saveForm" autocomplete="off">
       <span class="grab" aria-hidden="true"></span>
       <h3>ランキングに記録する</h3>
-      <label class="fld"><span>ニックネーム</span><input id="name" maxlength="12" placeholder="12文字まで" enterkeyhint="next"></label>
-      <label class="fld"><span>ビールの感想<small>(10文字まで・なくてもOK)</small></span><input id="memo" maxlength="10" placeholder="例：美味しかった！！" enterkeyhint="done"></label>
+      <label class="fld"><span>ニックネーム</span><input id="name" maxlength="12" placeholder="12文字まで" enterkeyhint="done"></label>
+      <p class="memo-show" id="memoShow" hidden></p>
       <p class="note" id="sheetNote"></p>
-      <p class="photo-note" id="photoNote" hidden>記録した写真は、お店にも届きます(ランキングの表示と、採点の改善に使います)。</p>
+      <p class="photo-note" id="photoNote" hidden>ランキングには、ニックネームと点数・写真が載ります。</p>
       <button class="btn" id="save" type="submit">この名前で記録する</button>
       <button class="btn ghost" type="button" data-close="saveSheet">やめる</button>
     </form>
@@ -958,6 +977,7 @@ document.addEventListener("click", e => {
   const g = e.target.closest("[data-go]");
   if (g) {
     const to = g.dataset.go;
+    if (to === "shoot") track("start"); // 「はじめる」を押した(はじめての人は、このあと撮り方の説明を見る)
     if (to === "howto") openHowto(0);
     else if (to === "shoot" && !guideSeen()) openHowto(0, true); // はじめての人は、撮る前に撮り方とお約束を見てもらう
     else show(to, g.dataset.dir);
@@ -965,7 +985,7 @@ document.addEventListener("click", e => {
   const c = e.target.closest("[data-close]");
   if (c) $(c.dataset.close).hidden = true;
 });
-document.querySelectorAll(".scrim").forEach(s => s.addEventListener("click", e => { if (e.target === s) s.hidden = true; }));
+document.querySelectorAll(".scrim").forEach(s => s.addEventListener("click", e => { if (e.target === s && s.id !== "memoSheet") s.hidden = true; })); // ひとことの欄は、外を押しても閉じない
 $("menuBtn").addEventListener("click", () => { $("menuSheet").hidden = false; });
 $("rankBack").addEventListener("click", () => show(prevScreen === "rank" ? "home" : prevScreen, "back"));
 
@@ -1198,6 +1218,26 @@ showBest();
 let sample = null, db = null, isStaff = false, maxImages = 1, isFb = false, myUid = "";
 let img = null, photoHash = null, thumb = null, storePhoto = null, ctl = null, last = null, savedId = null, savedName = "", tipTimer = null;
 
+// ---------- 何人が、どこまで進んだか(離脱率を見るため。お店のスプレッドシートで集計する) ----------
+// open: ページを開いた(QR読み込み) / start: はじめる / photo: 写真を撮った / score: 採点まで見た / save: ランキングに記録した
+// 1回開いたあいだに、それぞれ1度だけ送る。中身は段階・時刻・端末(OSと開いたアプリ)と、スマホごとの匿名の番号だけ(名前・写真は送らない)
+const FUNNEL = ["open", "start", "photo", "score", "save"];
+const funnelSent = new Set(), funnelWait = [];
+function track(step){
+  if (!FUNNEL.includes(step) || funnelSent.has(step)) return;
+  funnelSent.add(step);
+  funnelWait.push({ step, at: Date.now() });
+  flushTrack();
+}
+function flushTrack(){
+  if (!isFb || !db || !myUid) return; // お店の Firebase につながり、匿名ログインが済んでから送る
+  while (funnelWait.length) {
+    const e = funnelWait.shift();
+    db.collection("events").add({ step: e.step, at: e.at, day: dayKey(e.at), uid: myUid, device: deviceName(),
+      expireAt: firebase.firestore.Timestamp.fromMillis(e.at + 8 * 86400e3) }).catch(() => {});
+  }
+}
+
 // ---------- 写真の準備 ----------
 async function prepImage(f){
   try {
@@ -1305,6 +1345,7 @@ async function usePhoto(f, preset){
   $("shootNote").textContent = "写真を準備しています…";
   $("go").disabled = true;
   img = await prepImage(f);
+  track("photo");
   photoHash = await hashFile(f);
   thumb = makeThumb(img.canvas); storePhoto = makeStorePhoto(img.canvas);
   $("shootNote").textContent = "";
@@ -1316,7 +1357,7 @@ async function usePhoto(f, preset){
     : "金の枠の角を動かして、<b>取っ手を入れずに</b><br>ジョッキの胴(上の縁から底まで)を囲んでください。";
   setStatus("");
   $("aiSwitch").hidden = !(isStaff && sample);
-  $("go").disabled = false;
+  updateGo();
   if (current !== "crop") show("crop");
 }
 ["file", "fileAlbum"].forEach(id => $(id).addEventListener("change", async e => {
@@ -1450,7 +1491,36 @@ async function scoreAI(){
   return { total: scores.shape + scores.clarity + scores.spacing + scores.count, scores, rings, pos, comment: String(r.comment || "").slice(0, 60) };
 }
 
-$("go").addEventListener("click", async () => {
+// ---------- 採点と「ひとこと」 ----------
+// 採点するを押す → 審査中(トラックが走る)の上に、ひとことの欄が出る → 採点結果を見る を押すと結果が出て、
+// そのとき写真とひとことをお店に送る(ランキングに記録すると、名前がスプレッドシートの同じ行に入る)
+const quickMemo = () => $("quick").value.trim().slice(0, 10);
+let memoResolve = null;
+function updateGo(){ $("go").disabled = !img; }
+$("quick").addEventListener("input", () => { $("memoNote").textContent = ""; $("memoGo").disabled = !quickMemo(); });
+$("memoForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const memo = quickMemo();
+  if (!memo || !memoResolve) return;
+  if (isNgName(memo)) { $("memoNote").textContent = "そのひとことは使えません。別の言葉にしてください。"; return; }
+  $("quick").blur(); closeMemo();
+  memoResolve(memo); memoResolve = null;
+});
+$("memoRetake").addEventListener("click", () => { // ひとことの欄から撮り直す
+  if (memoResolve) { memoResolve(null); memoResolve = null; }
+  if (ctl) ctl.abort();
+  closeMemo(); clearInterval(tipTimer);
+  show("shoot", "back");
+});
+function openMemo(){
+  $("quick").value = ""; $("memoNote").textContent = ""; $("memoGo").disabled = true;
+  $("s-judge").classList.add("asking"); $("memoSheet").hidden = false;
+  setTimeout(() => $("quick").focus(), 350);
+}
+function closeMemo(){ $("memoSheet").hidden = true; $("s-judge").classList.remove("asking"); }
+
+$("go").addEventListener("click", () => runScore());
+async function runScore(){
   if (!img) return;
   $("go").disabled = true; setStatus("");
   $("scanImg").src = img.url;
@@ -1458,27 +1528,53 @@ $("go").addEventListener("click", async () => {
   const tip = () => { $("tip").textContent = "豆知識：" + TIPS[i++ % TIPS.length]; };
   tip(); tipTimer = setInterval(tip, 4500);
   show("judge");
+  const memoReady = new Promise(res => { memoResolve = res; });
+  openMemo();
   ctl = new AbortController();
-  let ok = false;
+  let r, useAI;
   try {
-    const useAI = !!(sample && isStaff && $("useAI").checked);
-    const r = useAI ? await scoreAI() : await scoreLocal();
-    const total = r.total;
-    last = { total, scores: r.scores, rings: r.rings, pos: r.pos, comment: r.comment, at: Date.now(), byAI: useAI };
-    const prevBest = store.get("happyring.best", null);
-    last.prevBest = prevBest == null ? null : Number(prevBest);
-    if (prevBest == null || total > prevBest) store.set("happyring.best", total);
-    showBest();
-    ok = true;
-    showResult();
+    useAI = !!(sample && isStaff && $("useAI").checked);
+    r = useAI ? await scoreAI() : await scoreLocal();
   } catch (e) {
+    clearInterval(tipTimer); closeMemo();
+    if (memoResolve) { memoResolve(null); memoResolve = null; }
     if (!e || e.code !== "cancelled") setStatus((e && e.msg) || ERR[e && e.code] || "採点に失敗しました。もう一度お試しください。", true);
-  } finally {
-    clearInterval(tipTimer);
-    if (!ok) show("crop", "back");
-    $("go").disabled = !img;
+    if (current === "judge") show("crop", "back");
+    updateGo();
+    return;
   }
-});
+  const memo = await memoReady; // ひとことを書いて「採点結果を見る」を押すまで、審査中のまま待つ
+  clearInterval(tipTimer);
+  updateGo();
+  if (memo == null) return; // 撮り直した
+  const total = r.total;
+  last = { total, scores: r.scores, rings: r.rings, pos: r.pos, comment: r.comment, at: Date.now(), byAI: useAI, memo,
+    id: isFb && db ? db.collection("scores").doc().id : "l" + Date.now() };
+  const prevBest = store.get("happyring.best", null);
+  last.prevBest = prevBest == null ? null : Number(prevBest);
+  if (prevBest == null || total > prevBest) store.set("happyring.best", total);
+  showBest();
+  showResult();
+  track("score");
+  sendEntry(last);
+}
+// 結果を見た時点で、時刻・端末・ひとこと・点数・写真をお店に送る(ランキングに記録しなくても届く)
+function photoExpireFor(t){ const dx = bizDate(t); dx.setHours(0, 0, 0, 0); dx.setDate(dx.getDate() + 1); return firebase.firestore.Timestamp.fromMillis(dx.getTime() + DAY_START_HOUR * 3600e3); }
+async function sendEntry(rec){
+  if (!isFb || !db || !rec || rec.sent) return rec && !!rec.sent;
+  if (!rec.sending) rec.sending = (async () => {
+    try {
+      if (!myUid) { await firebase.auth().signInAnonymously(); myUid = firebase.auth().currentUser.uid; }
+      const batch = db.batch();
+      batch.set(db.doc("entries/" + rec.id), { memo: rec.memo, score: rec.total, createdAt: rec.at, uid: myUid, device: deviceName() });
+      if (storePhoto) batch.set(db.doc("photos/" + rec.id), { img: storePhoto, uid: myUid, createdAt: rec.at, expireAt: photoExpireFor(rec.at) });
+      await batch.commit();
+      rec.sent = true;
+    } catch (_) { rec.sending = null; }
+    return !!rec.sent;
+  })();
+  return rec.sending;
+}
 $("stop").addEventListener("click", () => ctl && ctl.abort());
 
 const fmtDate = t => { const d = new Date(t); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
@@ -1794,6 +1890,8 @@ $("clearBtn").addEventListener("click", () => {
 $("openSave").addEventListener("click", () => {
   if (savedId) { tab = "week"; document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-selected", String(x.dataset.k === "week"))); renderBoard(); show("rank"); return; }
   $("sheetNote").textContent = ""; $("save").disabled = false; $("photoNote").hidden = !isFb;
+  $("memoShow").hidden = !(last && last.memo);
+  if (last && last.memo) { $("memoShow").textContent = ""; $("memoShow").append("ひとこと ", Object.assign(document.createElement("b"), { textContent: "「" + last.memo + "」" }), " も記録されます"); }
   $("saveSheet").hidden = false;
   setTimeout(() => $("name").focus(), 250);
 });
@@ -1801,7 +1899,7 @@ $("saveForm").addEventListener("submit", async e => {
   e.preventDefault();
   if (!last || savedId) return;
   const name = $("name").value.trim() || "名もなき呑み人";
-  const memo = $("memo").value.trim().slice(0, 10);
+  const memo = String(last.memo || "").slice(0, 10); // 採点の前に書いた「ひとこと」
   if (isNgName(name)) { $("sheetNote").textContent = "そのニックネームは登録できません。別の名前にしてください。"; return; }
   if (memo && isNgName(memo)) { $("sheetNote").textContent = "その感想は登録できません。別の言葉にしてください。"; return; }
   $("save").disabled = true; $("sheetNote").textContent = "記録しています…";
@@ -1824,17 +1922,16 @@ $("saveForm").addEventListener("submit", async e => {
       const dup = await db.collection("scores").where("hash", "==", photoHash).limit(1).get();
       if (!dup.empty) { $("sheetNote").textContent = "この写真はすでに記録されています。新しい一杯で挑戦してください。"; return; }
     }
-    let ref, expireAt = null, photoExpireAt = null;
+    let ref, expireAt = null;
     if (isFb) {
       // 感想は表に出さず、お店だけが見られる private に残す
       if (!myUid) { await firebase.auth().signInAnonymously(); myUid = firebase.auth().currentUser.uid; }
-      ref = db.collection("scores").doc();
+      await sendEntry(last); // 結果のときに送れていなければ、ここでもう一度送る
+      ref = last.id && !String(last.id).startsWith("l") ? db.collection("scores").doc(last.id) : db.collection("scores").doc();
       // 「今週」と「今月」の両方が終わったら記録も写真も消えてよい(スプレッドシートが消す)。月末の記録は、月をまたぐ「今週」にも残す
       const ew = weekStart(last.at); ew.setDate(ew.getDate() + 7);
       const em = monthStart(last.at); em.setMonth(em.getMonth() + 1);
       expireAt = firebase.firestore.Timestamp.fromMillis(Math.max(ew.getTime(), em.getTime()) + DAY_START_HOUR * 3600e3);
-      const dx = bizDate(last.at); dx.setHours(0, 0, 0, 0); dx.setDate(dx.getDate() + 1);
-      photoExpireAt = firebase.firestore.Timestamp.fromMillis(dx.getTime() + DAY_START_HOUR * 3600e3); // お店用の大きい写真は「今日」が終わったら消えてよい
       const batch = db.batch();
       batch.set(db.doc("private/" + ref.id), { memo, name: name.slice(0, 12), score: last.total, createdAt: last.at, uid: myUid, device: deviceName() });
       batch.set(ref, { name: name.slice(0, 12), score: last.total, rings: last.rings, scores: last.scores,
@@ -1847,8 +1944,8 @@ $("saveForm").addEventListener("submit", async e => {
       });
     }
     savedId = ref.id; savedName = name.slice(0, 12);
+    track("save");
     if (thumb) { await db.doc("thumbs/" + ref.id).set(isFb ? { img: thumb, uid: myUid, expireAt } : { img: thumb }).catch(() => {}); thumbs.delete(ref.id); }
-    if (isFb && storePhoto) await db.doc("photos/" + ref.id).set({ img: storePhoto, uid: myUid, createdAt: last.at, expireAt: photoExpireAt }).catch(() => {});
     $("saveSheet").hidden = true;
     $("saveNote").textContent = `「${savedName}」で記録しました。`;
     updateSaveButton();
@@ -1863,7 +1960,7 @@ $("saveForm").addEventListener("submit", async e => {
 $("again").addEventListener("click", () => {
   last = null;
   if (img) URL.revokeObjectURL(img.url); img = null; photoHash = null; thumb = null; storePhoto = null;
-  $("go").disabled = true; setStatus("");
+  $("quick").value = ""; updateGo(); setStatus(""); // 次の一杯は、新しいひとことで
   show("shoot", "back");
 });
 
@@ -2156,6 +2253,7 @@ function startRemoteBoards(store){
   };
   watch(); setInterval(watch, 60e3);
   if (last) updateSaveButton();
+  flushTrack();
 }
 function loadScript(src){ return new Promise((res, rej) => { const el = document.createElement("script"); el.src = src; el.onload = res; el.onerror = rej; document.head.append(el); }); }
 async function startFirebase(){
@@ -2170,12 +2268,13 @@ async function startFirebase(){
     }
     isFb = true;
     // 名前もパスワードもいらない「匿名ログイン」。この端末で記録したものを、この端末から消せるようにするため
-    firebase.auth().onAuthStateChanged(u => { myUid = u ? u.uid : ""; renderBoard(); });
+    firebase.auth().onAuthStateChanged(u => { myUid = u ? u.uid : ""; renderBoard(); flushTrack(); });
     firebase.auth().signInAnonymously().catch(() => {});
     startRemoteBoards(firebase.firestore());
   } catch (_) { isFb = false; loadLocalBoards(); renderBoard(); } // 読み込めないときは端末内ランキングで続ける
 }
 
+track("open"); // ページを開いた(QR読み込み)。Firebase の準備ができたら送られる
 loadLocalBoards();
 renderBoard();
 (async () => {
